@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.models import EntryType, ReviewStatus, SourceType
+from app.models import ConsentPurpose, EntryType, ReviewStatus, SourceType
 from app.platforms import canonical_platform
 
 Language = Literal["hi", "mr", "en"]
@@ -104,6 +104,24 @@ class MonthSummary(BaseModel):
 
 class LedgerSummary(BaseModel):
     months: list[MonthSummary]
+
+
+class ConsentState(BaseModel):
+    purpose: ConsentPurpose
+    granted: bool
+    updated_at: datetime | None
+
+
+class ConsentUpdate(BaseModel):
+    consents: dict[ConsentPurpose, bool] = Field(min_length=1)
+
+
+class ConsentHistoryItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    purpose: ConsentPurpose
+    granted: bool
+    created_at: datetime
 
 
 class SmsMessage(BaseModel):
