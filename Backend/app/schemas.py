@@ -106,6 +106,24 @@ class LedgerSummary(BaseModel):
     months: list[MonthSummary]
 
 
+class SmsMessage(BaseModel):
+    body: str = Field(max_length=2000)
+    # When the phone received it; used only if the text itself has no date.
+    received_at: datetime | None = None
+
+
+class SmsIngestRequest(BaseModel):
+    messages: list[SmsMessage] = Field(max_length=500)
+
+
+class SmsIngestResult(BaseModel):
+    imported: int
+    duplicates: int
+    skipped: int
+    skipped_reasons: dict[str, int]
+    entries: list[LedgerEntryOut]
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

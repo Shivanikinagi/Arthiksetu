@@ -5,10 +5,12 @@ import re
 # Canonical name -> pattern that recognises it in SMS / statement text.
 # Word boundaries matter: "ola" must not match "cola", "Amazon" alone is too broad
 # (shopping refunds), so Amazon/Flipkart require a delivery-partner context.
+# Bank SMS often show the company's legal name rather than the brand,
+# e.g. "NEFT from BUNDL TECHNOLOGIES" for Swiggy.
 PLATFORM_PATTERNS: dict[str, re.Pattern[str]] = {
-    "Swiggy": re.compile(r"\bswiggy\b", re.I),
-    "Zomato": re.compile(r"\bzomato\b", re.I),
-    "Blinkit": re.compile(r"\b(blinkit|grofers)\b", re.I),
+    "Swiggy": re.compile(r"\bswiggy\b|\bbundl\s+tech", re.I),
+    "Zomato": re.compile(r"\bzomato\b|\beternal\s+(ltd|limited)\b", re.I),
+    "Blinkit": re.compile(r"\b(blinkit|grofers)\b|\bblink\s+commerce\b", re.I),
     "Zepto": re.compile(r"\b(zepto|kiranakart)\b", re.I),
     "Uber": re.compile(r"\buber\b", re.I),
     "Ola": re.compile(r"\bola\b|\bani\s+technologies\b", re.I),
