@@ -44,7 +44,8 @@ Full user control over data:
 | Backend | FastAPI (Python), async |
 | AI Engine | Google Gemini 2.5 Flash (Vision + NLP) |
 | Mobile | React Native + Expo (Android) |
-| Data | In-memory stores (session-based), python-dotenv for config |
+| Data | PostgreSQL (Supabase) in production, SQLite locally; SQLAlchemy + Alembic |
+| Auth | Supabase Auth (Google sign-in), JWT verified by the backend |
 
 ## Quick Start
 
@@ -52,11 +53,18 @@ Full user control over data:
 
 ```bash
 cd Backend
+python -m venv .venv
+.venv/Scripts/activate          # Windows  (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
+cp .env.example .env            # set AUTH_DEV_MODE=1 for local testing
+alembic upgrade head            # create / migrate the database
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 Backend runs at `http://localhost:8000` — API docs at `http://localhost:8000/docs`
+
+With `AUTH_DEV_MODE=1`, call the API with `Authorization: Bearer dev:<any-id>`.
+In production, set `SUPABASE_URL` and `DATABASE_URL` and keep dev mode off.
 
 ### Frontend
 
@@ -70,19 +78,33 @@ Frontend runs at `http://localhost:5173`
 
 ## API Endpoints
 
+### v1: per-user, authenticated (`Authorization: Bearer <Supabase token>`)
+
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/api/parse_sms` | POST | AI SMS parsing |
-| `/api/chat` | POST | AI chatbot |
-| `/api/predict_risk` | POST | Income risk prediction |
-| `/api/decode_message` | POST | Message decoder |
-| `/api/unified_dashboard` | POST | Earnings aggregation |
-| `/api/simplify_scheme` | POST | Scheme simplifier |
-| `/api/recommend_schemes` | POST | Scheme recommendations |
-| `/api/verify_document` | POST | Document verification |
-| `/api/export_earnings` | GET | Export user data |
-| `/api/privacy_settings` | GET | Permission toggles |
-| `/api/delete_all_data` | DELETE | Delete all stored data |
+| `/api/v1/me` | GET, PATCH | Signed-in worker's profile |
+| `/api/v1/ledger/entries` | GET, POST | List (filterable) / add a hand-entered entry |
+| `/api/v1/ledger/entries/{id}` | PATCH, DELETE | Correct, confirm or reject an entry |
+| `/api/v1/ledger/summary` | GET | Monthly gross, deductions, expenses, net work income, by platform and source |
+| `/api/v1/ingest/sms` | POST | Import bank credit SMS (needs `sms_parsing` consent) |
+| `/api/v1/privacy/consents` | GET, PUT | Consent per purpose (all off by default) |
+| `/api/v1/privacy/consents/history` | GET | Full consent history |
+| `/api/v1/privacy/export` | GET | Download all my data as JSON |
+| `/api/v1/privacy/data?confirm=DELETE` | DELETE | Permanently delete my account and data |
+
+Every ledger entry carries a `source_type` (`bank_statement`, `bank_sms`,
+`platform_screenshot`, `user_entered`) and a `review_status`. Imported
+entries are read-only evidence: they can be rejected, not edited.
+
+### Legacy, stateless (no user data stored; being trimmed)
+
+`/api/chat`, `/api/predict_risk`, `/api/decode_message`, `/api/unified_dashboard`,
+`/api/recommend_schemes`, `/api/simplify_scheme`, `/api/all_schemes`, `/api/verify_document`
+
+Removed in favour of v1: `/api/dashboard`, `/api/add_income`, `/api/parse_sms`,
+`/api/loans`, `/api/tax_calculation`, reports, OTP, `/api/export_earnings`,
+`/api/delete_all_data`. The web and mobile screens that used them still need
+migrating to v1.
 
 Full interactive docs: `http://localhost:8000/docs`
 
@@ -91,11 +113,19 @@ Full interactive docs: `http://localhost:8000/docs`
 ```
 ArthikSetu/
 ├── Backend/
-│   ├── main.py                 # FastAPI app — all endpoints
-│   ├── gemini_service.py       # Google Gemini AI integration
-│   ├── sms_parser.py           # SMS parsing logic
+│   ├── main.py                 # Entry point: mounts /api/v1 + legacy stateless routes
+│   ├── app/
+│   │   ├── config.py           # Settings from environment
+│   │   ├── db.py               # Engine and sessions
+│   │   ├── models.py           # Users, ledger, consents, audit log
+│   │   ├── auth.py             # Supabase JWT verification
+│   │   ├── platforms.py        # Known gig platforms (incl. legal names)
+│   │   ├── routers/            # me, ledger, ingest, privacy
+│   │   └── services/           # ledger maths, SMS parser, consent
+│   ├── alembic/                # Database migrations
+│   ├── tests/                  # pytest suite
+│   ├── gemini_service.py       # Legacy Gemini integration
 │   ├── schemes.py              # Government schemes data
-│   ├── test_e2e.py             # End-to-end test suite
 │   ├── requirements.txt
 │   └── .env.example
 ├── Frontend/
@@ -127,22 +157,28 @@ ArthikSetu/
 
 ## Security & Privacy
 
-- **Minimal data collection** — only last 4 digits + name extracted from documents
-- **Zero storage** — images deleted from memory immediately after verification
-- **In-memory processing** — no disk writes for sensitive data
-- **DPDP Act 2023** — compliant with India's data protection law
-- **User-controlled** — toggle permissions, export data, or delete everything from Privacy Dashboard
-- **CORS** configured for frontend-backend communication
-- **Environment variables** for API keys (never hardcoded)
+- **Per-user isolation** — every v1 query is scoped to the signed-in user
+- **No passwords, OTPs or UPI PINs** — sign-in is delegated to Supabase/Google
+- **SMS text is never stored** — only a hash, to skip duplicates
+- **Honest labels** — nothing is called "verified" just because software read it
+- **Consent per purpose** — off by default, append-only history, enforced server-side
+- **Export and erasure** — download everything, or delete the account and all its records
+- **Audit log** — security-relevant events, with no personal data in the log
+- **Money as decimals** — never floating point
+- **CORS** restricted to configured origins; secrets only in environment variables
+
+Built with India's DPDP Act in mind; get a legal review before launch.
 
 ## Testing
 
 ```bash
 cd Backend
-python test_e2e.py
+pytest
 ```
 
-Runs 23 automated tests covering all API endpoints.
+Covers auth (invalid/expired/wrong-key tokens), user isolation, ledger maths,
+SMS parsing edge cases (OTPs, balances, debits, cashback, family transfers),
+consent enforcement, export and deletion.
 
 ## Mobile
 
