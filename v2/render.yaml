@@ -1,0 +1,25 @@
+# Render Blueprint for the v2 API.
+# In Render: New > Blueprint, pick this repo, and set "Blueprint Path" to v2/render.yaml.
+# Secrets marked `sync: false` are asked for once in the dashboard and never stored in git.
+services:
+  - type: web
+    name: arthiksetu-api
+    runtime: docker
+    plan: free
+    region: singapore            # closest Render region to Supabase ap-south-1 (Mumbai)
+    dockerfilePath: ./v2/backend/Dockerfile
+    dockerContext: ./v2/backend
+    healthCheckPath: /health
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - v2/backend/**          # only redeploy when the v2 backend changes
+    envVars:
+      - key: DATABASE_URL        # Supabase session pooler URI
+        sync: false
+      - key: SUPABASE_URL        # https://<project-ref>.supabase.co
+        sync: false
+      - key: CORS_ORIGINS        # e.g. https://<your-app>.vercel.app
+        sync: false
+      - key: AUTH_DEV_MODE       # must stay 0 on any deployed server
+        value: "0"

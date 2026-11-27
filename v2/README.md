@@ -82,3 +82,70 @@ Built with India's DPDP Act in mind; get a legal review before launch.
 cd v2/backend
 pytest
 ```
+
+## Deploy
+
+The API ships as a Docker image ([backend/Dockerfile](backend/Dockerfile)). On start it
+runs `alembic upgrade head` and then serves on `$PORT` (default 8000).
+Deploy in this order, because each step needs a URL from the one before.
+
+### 1. Database: Supabase
+
+1. Create a project in the **Mumbai (ap-south-1)** region.
+2. **Project Settings > Database > Connection string > Session pooler**: copy the URI.
+   This is `DATABASE_URL`.
+3. Copy the project URL (`https://<ref>.supabase.co`). This is `SUPABASE_URL`.
+
+### 2a. API on Render (quickest, free)
+
+1. Render: **New > Blueprint**, pick this repo, set **Blueprint Path** to `v2/render.yaml`.
+2. Enter `DATABASE_URL`, `SUPABASE_URL` and `CORS_ORIGINS` when asked.
+   Use a placeholder for `CORS_ORIGINS` until the frontend URL exists.
+3. Check `https://<service>.onrender.com/health` returns `{"status":"ok"}`.
+
+The free plan sleeps after 15 minutes idle, so the first request after that takes ~30-50 s.
+
+### 2b. API on an Oracle Cloud Always Free VM (no sleeping)
+
+On an Ubuntu VM with Docker installed:
+
+```bash
+git clone <repo-url> arthiksetu && cd arthiksetu/v2/backend
+cp .env.example .env              # fill DATABASE_URL, SUPABASE_URL, CORS_ORIGINS; AUTH_DEV_MODE=0
+docker build -t arthiksetu-api .
+docker run -d --name arthiksetu-api --restart unless-stopped \
+  --env-file .env -p 127.0.0.1:8000:8000 arthiksetu-api
+```
+
+Put HTTPS in front with Caddy (it gets certificates automatically). Point a domain's
+A record at the VM, then in `/etc/caddy/Caddyfile`:
+
+```
+api.example.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+Open ports 80 and 443 in both the VCN security list and the VM firewall
+(`sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT`, then save the rules).
+To update: `git pull`, rebuild, `docker rm -f arthiksetu-api`, run again.
+
+### 3. Frontend: Vercel
+
+Import the repo, set **Root Directory** to the frontend folder, framework **Vite**,
+output `dist`, and set `VITE_API_URL` to the API URL from step 2. `VITE_*` values are
+baked in at build time, so redeploy after changing them.
+
+### 4. Connect
+
+Set `CORS_ORIGINS` on the API to the exact Vercel URL (comma-separate several) and
+restart it. Then open the site and confirm API calls return 200, not CORS errors.
+
+### Production checklist
+
+- `AUTH_DEV_MODE=0` (otherwise anyone can call the API as any user)
+- `DATABASE_URL` set. Without it the API falls back to SQLite inside the container,
+  and that data is lost on every redeploy.
+- The frontend must sign in with **Supabase Auth**. The v2 API only accepts Supabase
+  tokens, so the original `Frontend/` (Firebase login) will get 401s against it.
+- No real `.env` in git; secrets live in the host's dashboard or the VM's `.env`.
